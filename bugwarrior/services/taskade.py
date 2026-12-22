@@ -9,7 +9,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
 from bugwarrior import config
-from bugwarrior.services import Client, Issue, Service
+from bugwarrior.services import Client, Service
 from bugwarrior.task import String, Task, Udas
 
 log = logging.getLogger(__name__)
@@ -71,30 +71,8 @@ class TaskadeTask(Task):
     udas: TaskadeUdas
 
 
-class TaskadeIssue(Issue):
-    def to_taskwarrior(self) -> TaskadeTask:
-        return TaskadeTask(
-            project=self.extra["project"],
-            priority=self.config.default_priority,
-            annotations=self.extra.get("annotations", []),
-            udas=TaskadeUdas(
-                id=self.record["id"],
-                title=self.record.get("text"),
-                parentid=self.record.get("parentId"),
-                projectid=self.extra["projectid"],
-                url=self.extra["url"],
-            ),
-        )
-
-    def get_default_description(self) -> str:
-        return self.build_default_description(
-            title=self.record.get("text", ""), url=self.extra["url"], cls="task"
-        )
-
-
 class TaskadeService(Service):
     API_VERSION = 2.0
-    ISSUE_CLASS = TaskadeIssue
     TASK_SCHEMA = TaskadeTask
     CONFIG_SCHEMA = TaskadeConfig
 
@@ -108,14 +86,32 @@ class TaskadeService(Service):
         for project_id in self.config.project_ids:
             project = self.client.get_project(project_id)
             url = f"https://www.taskade.com/d/{project_id}"
-            extra = {
-                "project": project.get("name"),
-                "projectid": project_id,
-                "url": url,
-                "annotations": self.build_annotations([], url),
-            }
+            annotations = self.build_annotations([], url)
             for task in self.client.get_tasks(project_id):
                 # The first item is the project title, which has no parent.
                 if "parentId" not in task or task.get("completed"):
                     continue
-                yield self.get_task_for_record(task, extra)
+                task["project"] = project.get("name")
+                task["projectid"] = project_id
+                task["url"] = url
+                task["annotations"] = annotations
+                yield self.get_task_for_record(task)
+
+    def to_taskwarrior(self, record: dict[str, Any]) -> TaskadeTask:
+        return TaskadeTask(
+            project=record["project"],
+            priority=self.config.default_priority,
+            annotations=record.get("annotations", []),
+            udas=TaskadeUdas(
+                id=record["id"],
+                title=record.get("text"),
+                parentid=record.get("parentId"),
+                projectid=record["projectid"],
+                url=record["url"],
+            ),
+        )
+
+    def get_default_description(self, record: dict[str, Any]) -> str:
+        return self.build_default_description(
+            title=record.get("text", ""), url=record["url"], cls="task"
+        )

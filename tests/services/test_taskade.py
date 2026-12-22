@@ -27,15 +27,6 @@ def record():
     }
 
 
-@pytest.fixture
-def extra():
-    return {
-        "project": "Arbitrary Project",
-        "projectid": "arbitraryproject",
-        "url": "https://www.taskade.com/d/arbitraryproject",
-    }
-
-
 class TestTaskadeClient:
     @responses.activate
     def test_get_tasks_paginates(self):
@@ -90,8 +81,10 @@ class TestTaskadeService:
         ).service_configs[0]
         assert conf.keyring_service == "taskade://"
 
-    def test_to_taskwarrior(self, service, record, extra):
-        issue = service.get_issue_for_record(record, extra)
+    def test_to_taskwarrior(self, service, record):
+        record["project"] = "Arbitrary Project"
+        record["projectid"] = "arbitraryproject"
+        record["url"] = "https://www.taskade.com/d/arbitraryproject"
 
         expected = {
             "project": "Arbitrary Project",
@@ -104,7 +97,7 @@ class TestTaskadeService:
             "taskadeurl": "https://www.taskade.com/d/arbitraryproject",
         }
 
-        assert issue.to_taskwarrior().to_task_data() == expected
+        assert service.to_taskwarrior(record).to_task_data() == expected
 
     @responses.activate
     def test_issues(self, service, record):
